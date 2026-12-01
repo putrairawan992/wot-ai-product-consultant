@@ -1237,14 +1237,16 @@ function wot_is_product_request(array $q, array $index): bool
     if ($q['standards'] !== [] || $q['types'] !== [] || $q['cat_hints'] !== []) {
         return true;
     }
-    foreach ($q['subject'] as $tok) {
-        if (strlen($tok) < 4) {
-            continue;
-        }
-        // Whole word only: "phone" must not match "headphone", "print" not "printing".
-        $needle = '/\b' . preg_quote($tok, '/') . '\b/';
+    // Single generic words are noise: "full" hits a migration tester, "minimum" a film-formation
+    // tester, "block" a Block Oven. A real product ask puts two adjacent words into the SAME
+    // product name ("concrete rebound", "muffle furnace"), so require that instead.
+    $subject = array_values(array_filter($q['subject'], static fn($t) => strlen($t) >= 3));
+    $count   = count($subject);
+    for ($i = 0; $i + 1 < $count; $i++) {
+        $a = '/\b' . preg_quote($subject[$i], '/') . '\b/';
+        $b = '/\b' . preg_quote($subject[$i + 1], '/') . '\b/';
         foreach ($index as $product) {
-            if (preg_match($needle, $product['name_lc']) === 1) {
+            if (preg_match($a, $product['name_lc']) === 1 && preg_match($b, $product['name_lc']) === 1) {
                 return true;
             }
         }
