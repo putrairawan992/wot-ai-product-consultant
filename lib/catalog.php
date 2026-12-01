@@ -402,6 +402,14 @@ function wot_application_lexicon(): array
         'durometer'        => [['durometer', 'shore hardness tester'], ['Rubber & Elastomer Testing Equipment']],
         'irhd'             => [['irhd hardness tester', 'durometer'], ['Rubber & Elastomer Testing Equipment']],
         'pencil hardness'  => [['pencil hardness tester'], ['Color, Paint & Coating Testing Equipment']],
+        // Competitor brands name the equipment family they are known for; without this the
+        // brand word matches nothing and the model reads "no such machine" from empty candidates.
+        'instron'          => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Plastic Testing Equipment', 'Rubber & Elastomer Testing Equipment']],
+        'zwick'            => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Plastic Testing Equipment']],
+        'zwickroell'       => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Plastic Testing Equipment']],
+        'mts'              => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment']],
+        'shimadzu'         => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Plastic Testing Equipment']],
+        'tinius olsen'     => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Plastic Testing Equipment']],
         'tensile'          => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Cable & Wire Testing Equipment', 'Plastic Testing Equipment', 'Rubber & Elastomer Testing Equipment']],
         'utm'              => [['universal testing machine', 'tensile tester'], ['Metal Testing Equipment', 'Cable & Wire Testing Equipment']],
         'compression'      => [['universal testing machine', 'compression testing machine'], ['Concrete Testing Equipment', 'Metal Testing Equipment']],
@@ -785,9 +793,13 @@ function wot_understand(string $message, array $history, array $index): array
     $subjectTokens = wot_tokens($message);
 
     // Explicit equipment wording in the current message wins: pull catalog category names in.
+    // "Products" is only the root of every category_path, so it must not act as a hint.
     $categories = wot_categories($index);
     foreach ($categories as $cat) {
-        if ($cat !== '' && str_contains($textLc, mb_strtolower($cat, 'UTF-8'))) {
+        if ($cat === '' || mb_strtolower($cat, 'UTF-8') === 'products') {
+            continue;
+        }
+        if (str_contains($textLc, mb_strtolower($cat, 'UTF-8'))) {
             $catHints[] = $cat;
         }
     }
@@ -1021,15 +1033,24 @@ function wot_score_product(array $product, array $q): int
     }
 
     // Subject vocabulary (sample, material, industry).
+    $nameHits = 0;
     foreach ($q['subject'] as $tok) {
         if (strlen($tok) < 3) {
             continue;
         }
         if (str_contains($name, $tok)) {
             $score += 8;
+            $nameHits++;
         } elseif (str_contains($hay, $tok)) {
             $score += 4;
         }
+    }
+
+    // A visitor who types a product name ("concrete rebound hammer") must get the products
+    // carrying those words, not the family an application word happens to imply ("concrete"
+    // alone points at compression testers). Two or more name hits outweigh the type guess.
+    if ($nameHits >= 2) {
+        $score += 10 * $nameHits;
     }
 
     // Load capacity: exact hit is decisive, insufficient capacity is penalized.
@@ -1200,6 +1221,35 @@ function wot_retrieve(array $q, array $index, int $max = 10): array
         'primary_count' => count($primary),
         'total'         => count($scored),
     ];
+}
+
+/**
+ * True when the turn asks for equipment: a standard, an equipment family, a catalog
+ * category, or a word that actually appears in a product name. Greetings, thanks,
+ * insults, phone-number questions and prompt injection carry none of those, so the
+ * "closest matches" fallback must stay silent for them.
+ *
+ * @param array<string,mixed> $q
+ * @param list<array<string,mixed>> $index
+ */
+function wot_is_product_request(array $q, array $index): bool
+{
+    if ($q['standards'] !== [] || $q['types'] !== [] || $q['cat_hints'] !== []) {
+        return true;
+    }
+    foreach ($q['subject'] as $tok) {
+        if (strlen($tok) < 4) {
+            continue;
+        }
+        // Whole word only: "phone" must not match "headphone", "print" not "printing".
+        $needle = '/\b' . preg_quote($tok, '/') . '\b/';
+        foreach ($index as $product) {
+            if (preg_match($needle, $product['name_lc']) === 1) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /** Formats the candidate block handed to the model. Deliberately compact. */

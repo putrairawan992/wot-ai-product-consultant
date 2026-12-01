@@ -85,6 +85,7 @@ $query      = wot_understand($message, $history, $index);
 $retrieval  = wot_retrieve($query, $index, 10);
 $candidates = $retrieval['candidates'];
 $block      = wot_candidates_block($candidates);
+$wantsProducts = wot_is_product_request($query, $index);
 
 // ── CONVERSATION (current message + bounded history, no query concatenation) ──
 $messages = [];
@@ -166,7 +167,7 @@ $wantsStream = ($_GET['stream'] ?? '') === '1'
     || str_contains(strtolower($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/event-stream');
 
 if ($wantsStream) {
-    wot_stream_answer($provider, $systemPrompt, $messages, $candidates, $dataDir, $query, $retrieval);
+    wot_stream_answer($provider, $systemPrompt, $messages, $candidates, $dataDir, $query, $retrieval, $wantsProducts);
 }
 
 $answer = wot_llm_reply($provider['provider'], $provider['key'], $systemPrompt, $messages);
@@ -185,7 +186,7 @@ if ($answer['truncated']) {
     $reply = rtrim($reply) . "\n\nAsk me and I can add the remaining options.";
 }
 
-$reply  = wot_augment_missing_links($reply, $candidates);
+$reply  = wot_augment_missing_links($reply, $candidates, $wantsProducts);
 $images = wot_product_images($reply, $candidates, $dataDir . '/image-cache.json');
 
 $response = [
@@ -214,7 +215,7 @@ wot_json($response);
  *
  * @param array{provider:string,key:string} $provider
  */
-function wot_stream_answer(array $provider, string $systemPrompt, array $messages, array $candidates, string $dataDir, array $query, array $retrieval): void
+function wot_stream_answer(array $provider, string $systemPrompt, array $messages, array $candidates, string $dataDir, array $query, array $retrieval, bool $wantsProducts): void
 {
     while (ob_get_level() > 0) {
         @ob_end_flush();
@@ -285,7 +286,7 @@ function wot_stream_answer(array $provider, string $systemPrompt, array $message
     if ($answer['truncated']) {
         $reply = rtrim($reply) . "\n\nAsk me and I can add the remaining options.";
     }
-    $reply = wot_augment_missing_links($reply, $candidates);
+    $reply = wot_augment_missing_links($reply, $candidates, $wantsProducts);
 
     if ($reply !== $emitted) {
         $emit(['rewrite' => $reply]);

@@ -689,13 +689,14 @@ function wot_scrub_unbacked_features(string $reply, array $candidates, array $fe
 /**
  * A consultant answer that recommends nothing is not an answer. If the model replied
  * without citing a supplied candidate, append the top candidates so the visitor always
- * gets a real product link.
+ * gets a real product link. Only when the visitor actually asked for equipment: a
+ * greeting, thanks or an off-topic turn gets no product list.
  *
  * @param list<array<string,mixed>> $candidates
  */
-function wot_augment_missing_links(string $reply, array $candidates): string
+function wot_augment_missing_links(string $reply, array $candidates, bool $wantsProducts = true): string
 {
-    if ($candidates === [] || $reply === '') {
+    if (!$wantsProducts || $candidates === [] || $reply === '') {
         return $reply;
     }
     foreach ($candidates as $candidate) {
